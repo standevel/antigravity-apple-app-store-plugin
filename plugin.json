@@ -1,0 +1,21 @@
+{
+  "name": "apple-app-store",
+  "displayName": "Apple App Store",
+  "version": "1.0.0",
+  "description": "Build, sign, optimize, and publish iOS & Flutter apps to TestFlight and the Apple App Store using App Store Connect API, xcrun altool, Fastlane, and iOS ASO best practices.",
+  "author": {
+    "name": "Stanley Joel Nwaegwu",
+    "url": "https://github.com/standevel"
+  },
+  "homepage": "https://github.com/standevel/antigravity-apple-app-store-plugin",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/standevel/antigravity-apple-app-store-plugin"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Build and upload a new iOS release IPA to TestFlight via App Store Connect",
+    "Optimize my iOS App Store listing title, subtitle, 100-char keywords, and description",
+    "Audit my iOS Xcode signing, Info.plist privacy strings, and App Review readiness"
+  ]
+}

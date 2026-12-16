@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+*.p8
+asc_api_key.json
