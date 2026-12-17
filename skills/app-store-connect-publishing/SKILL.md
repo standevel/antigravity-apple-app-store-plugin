@@ -130,9 +130,12 @@ python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_update_metadata.py 
 > Note: On an app's first release (`1.0`), Apple rejects `whatsNew` (`HTTP 409 STATE_ERROR`); the script detects this and automatically retries without `whatsNew`.
 
 ### Upload Screenshots via REST API
-This plugin also bundles `scripts/asc_upload_screenshots.py` to upload iPhone and iPad screenshot sets (`APP_IPHONE_67` for 6.9"/6.7" iPhone, `APP_IPAD_PRO_3GEN_129` for 13"/12.9" iPad):
+This plugin also bundles `scripts/frame_screenshots.py` (exact `1320x2868` iPhone 6.9" and `2064x2752` iPad 13" RGB PNG sizing) and `scripts/asc_upload_screenshots.py` to upload screenshot sets (`APP_IPHONE_67`, `APP_IPAD_PRO_3GEN_129`):
 
 ```bash
+python3 ~/.gemini/config/plugins/apple-app-store/scripts/frame_screenshots.py \
+  --input-dir raw_screenshots/iphone --output-dir store_assets/ios/iphone_6_9 --preset iphone_6_9
+
 python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_upload_screenshots.py \
   --bundle-id com.example.app \
   --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
@@ -143,7 +146,45 @@ python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_upload_screenshots.
   --replace
 ```
 
-## 6. Post-Upload Checklist
+### Multi-Locale Metadata Updates
+Pass `--locales-dir store_assets/ios/locales` (containing `en-US.json`, `en-GB.json`, `es-MX.json`, etc.) to `asc_update_metadata.py` to update multiple App Store locales in one run.
+
+## 6. Poll TestFlight Processing, Attach Build & Submit for App Review
+
+1. **Poll build processing, set TestFlight "What to Test" notes, add to beta group, and attach to App Store version**:
+   ```bash
+   python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_builds.py \
+     --bundle-id com.example.app \
+     --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+     --issuer-id "$APP_STORE_CONNECT_ISSUER_ID" \
+     --wait \
+     --whats-new-beta "Bug fixes and performance improvements." \
+     --attach-to-version
+   ```
+2. **Pre-flight readiness check (dry-run by default) & submit for App Review**:
+   ```bash
+   # Dry-run pre-flight check (verifies VALID build, copyright, description, keywords, URLs, screenshots)
+   python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_submit_review.py \
+     --bundle-id com.example.app \
+     --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+     --issuer-id "$APP_STORE_CONNECT_ISSUER_ID"
+
+   # Submit to Apple App Review once all checks pass
+   python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_submit_review.py \
+     --bundle-id com.example.app \
+     --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+     --issuer-id "$APP_STORE_CONNECT_ISSUER_ID" \
+     --submit
+   ```
+3. **Read & reply to App Store customer reviews**:
+   ```bash
+   python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_reviews.py \
+     --bundle-id com.example.app \
+     --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+     --issuer-id "$APP_STORE_CONNECT_ISSUER_ID"
+   ```
+
+## 7. Post-Upload Checklist
 - **Processing**: New builds typically take 5–20 minutes to finish processing in App Store Connect → **TestFlight**.
 - **Export Compliance**: Set `ITSAppUsesNonExemptEncryption` to `false` in `ios/Runner/Info.plist` if the app only uses standard HTTPS/OS encryption, so TestFlight builds become available immediately without manual compliance clicks.
 - **What to Test**: Add concise TestFlight release notes for external beta testers.

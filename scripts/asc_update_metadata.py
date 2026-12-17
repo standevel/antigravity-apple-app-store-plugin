@@ -97,8 +97,13 @@ def main() -> int:
     parser.add_argument("--issuer-id", default=os.environ.get("APP_STORE_CONNECT_ISSUER_ID"), required=False)
     parser.add_argument("--key-path", required=False, help="Path to AuthKey_<ID>.p8")
     parser.add_argument("--locale", default="en-US", help="App Store locale (default: en-US)")
-    parser.add_argument("--metadata-json", required=True, help="Path to JSON file with metadata fields")
+    parser.add_argument("--metadata-json", required=False, help="Path to single-locale JSON file with metadata fields")
+    parser.add_argument("--locales-dir", required=False, help="Directory of <locale>.json files (e.g. en-US.json, es-MX.json) for multi-locale updates")
     args = parser.parse_args()
+
+    if not args.metadata_json and not args.locales_dir:
+        print("Error: Provide either --metadata-json or --locales-dir.", file=sys.stderr)
+        return 2
 
     if not args.key_id or not args.issuer_id:
         print("Error: --key-id and --issuer-id (or env vars) are required.", file=sys.stderr)
@@ -111,8 +116,16 @@ def main() -> int:
         print(f"Error: API key file not found at {key_path}", file=sys.stderr)
         return 2
 
-    with open(args.metadata_json, "r", encoding="utf-8") as f:
-        meta = json.load(f)
+    locale_files: list[tuple[str, str]] = []
+    if args.locales_dir:
+        for fname in sorted(os.listdir(args.locales_dir)):
+            if fname.endswith(".json"):
+                locale_files.append((os.path.splitext(fname)[0], os.path.join(args.locales_dir, fname)))
+        if not locale_files:
+            print(f"Error: No <locale>.json files found in {args.locales_dir}", file=sys.stderr)
+            return 2
+    else:
+        locale_files.append((args.locale, args.metadata_json))
 
     token = make_jwt(args.key_id, args.issuer_id, key_path)
 
@@ -125,6 +138,15 @@ def main() -> int:
     app_id = apps[0]["id"]
     print(f"Found App ID: {app_id} ({apps[0]['attributes'].get('name')})")
 
+    for locale, meta_path in locale_files:
+        with open(meta_path, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        _apply_locale_metadata(token, app_id, locale, meta)
+
+    return 0
+
+
+def _apply_locale_metadata(token: str, app_id: str, locale: str, meta: dict) -> None:
     # 2. Update App Info Localization (subtitle, name, privacyPolicyUrl)
     app_info_fields = {}
     for field in ("name", "subtitle", "privacyPolicyUrl"):
@@ -133,7 +155,6 @@ def main() -> int:
 
     if app_info_fields:
         app_infos = api_request(token, "GET", f"/apps/{app_id}/appInfos").get("data", [])
-        # Pick the editable appInfo (PREPARE_FOR_SUBMISSION or first available)
         editable_info = next(
             (i for i in app_infos if i["attributes"].get("appStoreState") == "PREPARE_FOR_SUBMISSION"),
             app_infos[0] if app_infos else None,
@@ -141,7 +162,7 @@ def main() -> int:
         if editable_info:
             info_id = editable_info["id"]
             locs = api_request(token, "GET", f"/appInfos/{info_id}/appInfoLocalizations").get("data", [])
-            loc = next((l for l in locs if l["attributes"].get("locale") == args.locale), None)
+            loc = next((l for l in locs if l["attributes"].get("locale") == locale), None)
             if loc:
                 api_request(
                     token,
@@ -149,7 +170,7 @@ def main() -> int:
                     f"/appInfoLocalizations/{loc['id']}",
                     {"data": {"type": "appInfoLocalizations", "id": loc["id"], "attributes": app_info_fields}},
                 )
-                print(f"Updated appInfoLocalization ({args.locale}): {', '.join(app_info_fields.keys())}")
+                print(f"Updated appInfoLocalization ({locale}): {', '.join(app_info_fields.keys())}")
             else:
                 api_request(
                     token,
@@ -158,12 +179,12 @@ def main() -> int:
                     {
                         "data": {
                             "type": "appInfoLocalizations",
-                            "attributes": {"locale": args.locale, **app_info_fields},
+                            "attributes": {"locale": locale, **app_info_fields},
                             "relationships": {"appInfo": {"data": {"type": "appInfos", "id": info_id}}},
                         }
                     },
                 )
-                print(f"Created appInfoLocalization ({args.locale}): {', '.join(app_info_fields.keys())}")
+                print(f"Created appInfoLocalization ({locale}): {', '.join(app_info_fields.keys())}")
 
     # 3. Update App Store Version Localization (description, keywords, promotionalText, whatsNew, supportUrl, marketingUrl)
     version_fields = {}
@@ -185,7 +206,7 @@ def main() -> int:
             ver_id = versions[0]["id"]
             ver_str = versions[0]["attributes"].get("versionString")
             vlocs = api_request(token, "GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations").get("data", [])
-            vloc = next((l for l in vlocs if l["attributes"].get("locale") == args.locale), None)
+            vloc = next((l for l in vlocs if l["attributes"].get("locale") == locale), None)
             if vloc:
                 try:
                     api_request(
@@ -200,7 +221,7 @@ def main() -> int:
                             }
                         },
                     )
-                    print(f"Updated appStoreVersionLocalization v{ver_str} ({args.locale}): {', '.join(version_fields.keys())}")
+                    print(f"Updated appStoreVersionLocalization v{ver_str} ({locale}): {', '.join(version_fields.keys())}")
                 except RuntimeError as err:
                     if "whatsNew" in str(err) and "whatsNew" in version_fields:
                         trimmed = {k: v for k, v in version_fields.items() if k != "whatsNew"}
@@ -216,7 +237,7 @@ def main() -> int:
                                 }
                             },
                         )
-                        print(f"Updated appStoreVersionLocalization v{ver_str} ({args.locale}): {', '.join(trimmed.keys())} (skipped whatsNew on initial release)")
+                        print(f"Updated appStoreVersionLocalization v{ver_str} ({locale}): {', '.join(trimmed.keys())} (skipped whatsNew on initial release)")
                     else:
                         raise
             else:
@@ -227,16 +248,14 @@ def main() -> int:
                     {
                         "data": {
                             "type": "appStoreVersionLocalizations",
-                            "attributes": {"locale": args.locale, **version_fields},
+                            "attributes": {"locale": locale, **version_fields},
                             "relationships": {
                                 "appStoreVersion": {"data": {"type": "appStoreVersions", "id": ver_id}}
                             },
                         }
                     },
                 )
-                print(f"Created appStoreVersionLocalization v{ver_str} ({args.locale}): {', '.join(version_fields.keys())}")
-
-    return 0
+                print(f"Created appStoreVersionLocalization v{ver_str} ({locale}): {', '.join(version_fields.keys())}")
 
 
 if __name__ == "__main__":
