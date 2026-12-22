@@ -5,6 +5,8 @@ Uses only Python stdlib + macOS/Linux `openssl` CLI (no pip dependencies require
 Never prints or logs private key contents.
 """
 
+from __future__ import annotations
+
 import argparse
 import base64
 import json
@@ -99,10 +101,20 @@ def main() -> int:
     parser.add_argument("--locale", default="en-US", help="App Store locale (default: en-US)")
     parser.add_argument("--metadata-json", required=False, help="Path to single-locale JSON file with metadata fields")
     parser.add_argument("--locales-dir", required=False, help="Directory of <locale>.json files (e.g. en-US.json, es-MX.json) for multi-locale updates")
+    parser.add_argument("--primary-category", required=False, help="Set App Store primary category ID (e.g. REFERENCE, PRODUCTIVITY, BOOKS)")
+    parser.add_argument("--secondary-category", required=False, help="Set App Store secondary category ID (optional)")
+    parser.add_argument(
+        "--content-rights",
+        choices=("DOES_NOT_USE_THIRD_PARTY_CONTENT", "USES_THIRD_PARTY_CONTENT"),
+        required=False,
+        help="Set contentRightsDeclaration on the app record",
+    )
+    parser.add_argument("--set-free-pricing", action="store_true", help="Configure Free ($0.00) pricing across all territories")
     args = parser.parse_args()
 
-    if not args.metadata_json and not args.locales_dir:
-        print("Error: Provide either --metadata-json or --locales-dir.", file=sys.stderr)
+    has_app_level_updates = any([args.primary_category, args.secondary_category, args.content_rights, args.set_free_pricing])
+    if not args.metadata_json and not args.locales_dir and not has_app_level_updates:
+        print("Error: Provide --metadata-json, --locales-dir, or at least one app-level flag.", file=sys.stderr)
         return 2
 
     if not args.key_id or not args.issuer_id:
@@ -125,7 +137,8 @@ def main() -> int:
             print(f"Error: No <locale>.json files found in {args.locales_dir}", file=sys.stderr)
             return 2
     else:
-        locale_files.append((args.locale, args.metadata_json))
+        if args.metadata_json:
+            locale_files.append((args.locale, args.metadata_json))
 
     token = make_jwt(args.key_id, args.issuer_id, key_path)
 
@@ -138,12 +151,84 @@ def main() -> int:
     app_id = apps[0]["id"]
     print(f"Found App ID: {app_id} ({apps[0]['attributes'].get('name')})")
 
+    if args.primary_category or args.secondary_category:
+        set_app_categories(token, app_id, args.primary_category, args.secondary_category)
+    if args.content_rights:
+        set_content_rights(token, app_id, args.content_rights)
+    if args.set_free_pricing:
+        set_free_pricing(token, app_id)
+
     for locale, meta_path in locale_files:
         with open(meta_path, "r", encoding="utf-8") as f:
             meta = json.load(f)
         _apply_locale_metadata(token, app_id, locale, meta)
 
     return 0
+
+
+def set_app_categories(token: str, app_id: str, primary: str | None, secondary: str | None = None) -> None:
+    app_infos = api_request(token, "GET", f"/apps/{app_id}/appInfos").get("data", [])
+    editable_info = next(
+        (i for i in app_infos if i["attributes"].get("appStoreState") in ("PREPARE_FOR_SUBMISSION", "WAITING_FOR_REVIEW")),
+        app_infos[0] if app_infos else None,
+    )
+    if not editable_info:
+        raise RuntimeError("No AppInfo record found to set categories.")
+    relationships: dict = {}
+    if primary:
+        relationships["primaryCategory"] = {"data": {"type": "appCategories", "id": primary.upper()}}
+    if secondary:
+        relationships["secondaryCategory"] = {"data": {"type": "appCategories", "id": secondary.upper()}}
+    api_request(
+        token,
+        "PATCH",
+        f"/appInfos/{editable_info['id']}",
+        {"data": {"type": "appInfos", "id": editable_info["id"], "relationships": relationships}},
+    )
+    print(f"Updated app categories: primary={primary or 'unchanged'}, secondary={secondary or 'unchanged'}")
+
+
+def set_content_rights(token: str, app_id: str, declaration: str) -> None:
+    api_request(
+        token,
+        "PATCH",
+        f"/apps/{app_id}",
+        {"data": {"type": "apps", "id": app_id, "attributes": {"contentRightsDeclaration": declaration}}},
+    )
+    print(f"Updated contentRightsDeclaration={declaration}")
+
+
+def set_free_pricing(token: str, app_id: str) -> None:
+    pts = api_request(token, "GET", f"/apps/{app_id}/appPricePoints?filter[territory]=USA&limit=50").get("data", [])
+    free_pt = next((p for p in pts if str(p.get("attributes", {}).get("customerPrice")) in ("0", "0.0", "0.00")), None)
+    if not free_pt:
+        raise RuntimeError("Could not locate Free ($0.00) price point for USA.")
+    api_request(
+        token,
+        "POST",
+        "/appPriceSchedules",
+        {
+            "data": {
+                "type": "appPriceSchedules",
+                "relationships": {
+                    "app": {"data": {"type": "apps", "id": app_id}},
+                    "baseTerritory": {"data": {"type": "territories", "id": "USA"}},
+                    "manualPrices": {"data": [{"type": "appPrices", "id": "${price1}"}]},
+                },
+            },
+            "included": [
+                {
+                    "type": "appPrices",
+                    "id": "${price1}",
+                    "attributes": {"startDate": None},
+                    "relationships": {
+                        "appPricePoint": {"data": {"type": "appPricePoints", "id": free_pt["id"]}},
+                    },
+                }
+            ],
+        },
+    )
+    print("Configured Free ($0.00) pricing across all territories.")
 
 
 def _apply_locale_metadata(token: str, app_id: str, locale: str, meta: dict) -> None:
@@ -156,7 +241,7 @@ def _apply_locale_metadata(token: str, app_id: str, locale: str, meta: dict) -> 
     if app_info_fields:
         app_infos = api_request(token, "GET", f"/apps/{app_id}/appInfos").get("data", [])
         editable_info = next(
-            (i for i in app_infos if i["attributes"].get("appStoreState") == "PREPARE_FOR_SUBMISSION"),
+            (i for i in app_infos if i["attributes"].get("appStoreState") in ("PREPARE_FOR_SUBMISSION", "WAITING_FOR_REVIEW")),
             app_infos[0] if app_infos else None,
         )
         if editable_info:
@@ -196,7 +281,7 @@ def _apply_locale_metadata(token: str, app_id: str, locale: str, meta: dict) -> 
         versions = api_request(
             token,
             "GET",
-            f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS&filter[appStoreState]=PREPARE_FOR_SUBMISSION",
+            f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS&filter[appStoreState]=PREPARE_FOR_SUBMISSION,WAITING_FOR_REVIEW",
         ).get("data", [])
         if not versions:
             versions = api_request(token, "GET", f"/apps/{app_id}/appStoreVersions?filter[platform]=IOS").get("data", [])

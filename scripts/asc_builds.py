@@ -4,6 +4,8 @@
 Uses only Python stdlib + `openssl` CLI (no pip dependencies).
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 import sys
@@ -32,7 +34,8 @@ def main() -> int:
     parser.add_argument("--key-id", default=os.environ.get("APP_STORE_CONNECT_API_KEY_ID"))
     parser.add_argument("--issuer-id", default=os.environ.get("APP_STORE_CONNECT_ISSUER_ID"))
     parser.add_argument("--key-path", required=False)
-    parser.add_argument("--wait", action="store_true", help="Poll until latest build finishes PROCESSING")
+    parser.add_argument("--wait", action="store_true", help="Poll until latest (or --build-number) build finishes PROCESSING")
+    parser.add_argument("--build-number", required=False, help="Specific CFBundleVersion / build number to wait for and act on (e.g. 3)")
     parser.add_argument("--poll-seconds", type=int, default=20)
     parser.add_argument("--timeout-seconds", type=int, default=900)
     parser.add_argument("--whats-new-beta", help="Set TestFlight 'What to Test' notes on the latest build (en-US)")
@@ -50,16 +53,33 @@ def main() -> int:
     app_id = resolve_app_id(token, args.bundle_id)
 
     deadline = time.time() + args.timeout_seconds
+    latest = None
     while True:
-        builds = list_builds(token, app_id, limit=5)
-        if not builds:
-            print("No builds found yet in App Store Connect.")
-            return 0
-        latest = builds[0]
+        builds = list_builds(token, app_id, limit=10)
+        if args.build_number:
+            target = next((b for b in builds if str(b["attributes"].get("version")) == str(args.build_number)), None)
+        else:
+            target = builds[0] if builds else None
+
+        if not target:
+            if not args.wait:
+                if args.build_number:
+                    print(f"Build {args.build_number} not found yet in App Store Connect.")
+                else:
+                    print("No builds found yet in App Store Connect.")
+                return 0
+            if time.time() >= deadline:
+                print(f"Timed out waiting for build {args.build_number or 'upload'} to appear.", file=sys.stderr)
+                return 1
+            print(f"Waiting for build {args.build_number or 'upload'} to appear in App Store Connect...")
+            time.sleep(args.poll_seconds)
+            continue
+
+        latest = target
         attrs = latest["attributes"]
         state = attrs.get("processingState", "UNKNOWN")
         ver = attrs.get("version", "?")
-        print(f"Latest build: id={latest['id']} buildNumber={ver} state={state} uploaded={attrs.get('uploadedDate')}")
+        print(f"Build: id={latest['id']} buildNumber={ver} state={state} uploaded={attrs.get('uploadedDate')}")
 
         if not args.wait or state != "PROCESSING":
             break

@@ -151,19 +151,27 @@ Pass `--locales-dir store_assets/ios/locales` (containing `en-US.json`, `en-GB.j
 
 ## 6. Poll TestFlight Processing, Attach Build & Submit for App Review
 
-1. **Poll build processing, set TestFlight "What to Test" notes, add to beta group, and attach to App Store version**:
+1. **Poll build processing (optionally targeting a specific `--build-number`), set TestFlight "What to Test" notes, add to beta group, and attach to App Store version**:
    ```bash
    python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_builds.py \
      --bundle-id com.example.app \
      --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
      --issuer-id "$APP_STORE_CONNECT_ISSUER_ID" \
      --wait \
+     --build-number 3 \
      --whats-new-beta "Bug fixes and performance improvements." \
      --attach-to-version
    ```
-2. **Pre-flight readiness check (dry-run by default) & submit for App Review**:
+2. **Pre-flight readiness check (dry-run by default), first-release account setup, live status check, & submit for App Review**:
    ```bash
-   # Dry-run pre-flight check (verifies VALID build, copyright, description, keywords, URLs, screenshots)
+   # Check live App Store version & review submission status anytime
+   python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_submit_review.py \
+     --bundle-id com.example.app \
+     --key-id "$APP_STORE_CONNECT_API_KEY_ID" \
+     --issuer-id "$APP_STORE_CONNECT_ISSUER_ID" \
+     --status
+
+   # Dry-run pre-flight check (also supports --primary-category, --secondary-category, --content-rights, --set-free-pricing)
    python3 ~/.gemini/config/plugins/apple-app-store/scripts/asc_submit_review.py \
      --bundle-id com.example.app \
      --key-id "$APP_STORE_CONNECT_API_KEY_ID" \

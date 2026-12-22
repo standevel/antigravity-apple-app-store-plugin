@@ -1,7 +1,7 @@
 {
   "name": "apple-app-store",
   "displayName": "Apple App Store",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "End-to-end Apple App Store toolkit for iOS & Flutter: audit and auto-fix App Review readiness, archive & upload IPAs to TestFlight, sync multi-locale metadata & screenshots, inspect IAPs & reviews, and submit for App Review.",
   "author": {
     "name": "Stanley Joel Nwaegwu",
