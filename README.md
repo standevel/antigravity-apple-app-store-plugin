@@ -17,9 +17,9 @@ A battle-tested, end-to-end Antigravity plugin for auditing, auto-fixing, buildi
 
 All App Store Connect scripts use Python 3 stdlib + `openssl` for ES256 JWT signing:
 
-- **`scripts/asc_builds.py`** — Poll TestFlight build processing (`PROCESSING → VALID`), set "What to Test" beta notes, add to beta groups, and attach the latest valid build to your App Store version.
-- **`scripts/asc_submit_review.py`** — Pre-flight check an App Store version (attached `VALID` build, copyright, description, keywords, Support URL, Privacy Policy URL, screenshots) and submit for App Review with `--submit`.
-- **`scripts/asc_update_metadata.py`** — Update single-locale (`--metadata-json`) or multi-locale (`--locales-dir`) App Store metadata (automatically skips `whatsNew` on initial `1.0` releases).
+- **`scripts/asc_builds.py`** — Poll TestFlight build processing (`PROCESSING → VALID`, including targeting a specific `--build-number`), set "What to Test" beta notes, add to beta groups, and attach the valid build to your App Store version.
+- **`scripts/asc_submit_review.py`** — Check live review status (`--status`), pre-flight check an App Store version (attached `VALID` build, copyright, description, keywords, Support URL, Privacy Policy URL, screenshots, category, content rights), configure first-release category/rights/Free pricing, and submit for App Review with `--submit`.
+- **`scripts/asc_update_metadata.py`** — Update single-locale (`--metadata-json`) or multi-locale (`--locales-dir`) App Store metadata in both `PREPARE_FOR_SUBMISSION` and `WAITING_FOR_REVIEW` states, plus `--primary-category`, `--secondary-category`, `--content-rights`, and `--set-free-pricing` (automatically skips `whatsNew` on initial `1.0` releases).
 - **`scripts/asc_upload_screenshots.py`** — Upload iPhone (`APP_IPHONE_67`) & iPad (`APP_IPAD_PRO_3GEN_129`) screenshot sets via Apple's 3-step reserve → chunked `PUT` → MD5 commit flow.
 - **`scripts/frame_screenshots.py`** — Batch-convert raw screenshots to exact `1320×2868` (iPhone 6.9") or `2064×2752` (iPad 13") RGB PNGs via macOS `sips`.
 - **`scripts/asc_iap_sync.py`** — Inspect App Store Connect Subscription Groups and one-time In-App Purchases.
@@ -33,8 +33,14 @@ All App Store Connect scripts use Python 3 stdlib + `openssl` for ES256 JWT sign
 
 ## Installation
 
+Via Antigravity CLI:
 ```bash
 agy plugin install https://github.com/standevel/antigravity-apple-app-store-plugin
+```
+
+Or clone directly into your Antigravity plugins directory:
+```bash
+git clone https://github.com/standevel/antigravity-apple-app-store-plugin.git ~/.gemini/config/plugins/apple-app-store
 ```
 
 ## License
